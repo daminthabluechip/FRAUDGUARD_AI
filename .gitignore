@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Virtual environment
+.venv/
+venv/
+
+# Data (Kaggle dataset is too large for GitHub)
+data/raw/*
+!data/raw/.gitkeep
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Streamlit secrets
+.streamlit/secrets.toml
+
+# Kaggle API key
+kaggle.json
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
