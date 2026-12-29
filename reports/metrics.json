@@ -1,0 +1,38 @@
+[
+  {
+    "model": "LogisticRegression",
+    "threshold": 0.5,
+    "precision": 0.061,
+    "recall": 0.9184,
+    "f1": 0.1144,
+    "pr_auc": 0.719,
+    "tn": 55478,
+    "fp": 1386,
+    "fn": 8,
+    "tp": 90
+  },
+  {
+    "model": "RandomForest",
+    "threshold": 0.5,
+    "precision": 0.95,
+    "recall": 0.7755,
+    "f1": 0.8539,
+    "pr_auc": 0.8559,
+    "tn": 56860,
+    "fp": 4,
+    "fn": 22,
+    "tp": 76
+  },
+  {
+    "model": "RandomForest (tuned)",
+    "threshold": 0.3798,
+    "precision": 0.9195,
+    "recall": 0.8163,
+    "f1": 0.8649,
+    "pr_auc": 0.8559,
+    "tn": 56857,
+    "fp": 7,
+    "fn": 18,
+    "tp": 80
+  }
+]
