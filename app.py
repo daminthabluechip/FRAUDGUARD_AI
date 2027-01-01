@@ -165,8 +165,11 @@ def show_results(results: pd.DataFrame) -> None:
     st.dataframe(shown[lead + rest], hide_index=True, width="stretch")
 
     d1, d2 = st.columns(2)
-    d1.download_button("Download all results (CSV)", csv_bytes(results), "fraudguard_results.csv", "text/csv", width="stretch")
-    d2.download_button("Download filtered results (CSV)", csv_bytes(view), "fraudguard_filtered.csv", "text/csv", width="stretch")
+    # data is built only when the button is clicked (a 284k-row CSV takes ~10 s)
+    d1.download_button("Download all results (CSV)", lambda: csv_bytes(results), "fraudguard_results.csv", "text/csv",
+                       width="stretch", on_click="ignore")
+    d2.download_button("Download filtered results (CSV)", lambda: csv_bytes(view), "fraudguard_filtered.csv", "text/csv",
+                       width="stretch", on_click="ignore")
 
     st.subheader("Transaction investigation")
     if view.empty:
