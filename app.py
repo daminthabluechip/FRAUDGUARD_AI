@@ -6,7 +6,7 @@ import plotly.express as px
 import streamlit as st
 
 from src.config import DATA_SAMPLE, REPORTS_DIR
-from src.detector import DEFAULT_THRESHOLD, DataValidationError, predict, summarize
+from src.detector import DEFAULT_THRESHOLD, DataValidationError, add_rule_layer, explain, load_model, predict, summarize
 from src.rules import detect_account_takeover, detect_payment_fraud
 
 st.set_page_config(page_title="FraudGuard AI", page_icon="🛡️", layout="wide")
@@ -76,7 +76,7 @@ def page_dashboard() -> None:
         st.caption("Stratified hold-out test set (56,962 transactions, 98 fraud).")
         table = pd.DataFrame(json.loads(metrics_file.read_text()))
         shown = table.rename(
-            columns={"model": "Model", "precision": "Precision", "recall": "Recall", "f1": "F1", "pr_auc": "PR-AUC",
+            columns={"model": "Model", "accuracy": "Accuracy", "precision": "Precision", "recall": "Recall", "f1": "F1", "pr_auc": "PR-AUC",
                      "tn": "TN", "fp": "FP", "fn": "FN", "tp": "TP", "threshold": "Threshold"}
         )
         st.dataframe(shown, hide_index=True, width="stretch")
@@ -87,8 +87,50 @@ def page_dashboard() -> None:
                     col.image(str(fig))
 
 
+def risk_summary_cards(counts: dict, total: int) -> None:
+    st.subheader("Risk level summary")
+    for col, level in zip(st.columns(3), ["Low", "Medium", "High"]):
+        n = counts[level]
+        share = f"{n / total * 100:.2f}%" if total else "0%"
+        col.markdown(
+            f"<div style='border-left:6px solid {RISK_COLORS[level]};background:#f2f5fb;padding:12px 16px;border-radius:6px'>"
+            f"<div style='font-size:0.8rem;color:#5b6477;letter-spacing:0.05em'>{level.upper()} RISK</div>"
+            f"<div style='font-size:1.7rem;font-weight:700;color:#1c2333'>{n:,}</div>"
+            f"<div style='font-size:0.85rem;color:#5b6477'>{share} of transactions</div></div>",
+            unsafe_allow_html=True,
+        )
+
+
+def show_transaction(row: pd.DataFrame, score_col: str, level_col: str) -> None:
+    r = row.iloc[0]
+    metric_cards([("Fraud probability", f"{r['Fraud_Probability']:.2f}%"), ("Prediction", r["Prediction"]),
+                  ("Risk score", f"{int(r[score_col])} / 100"), ("Risk level", r[level_col])])
+    if r.get("Rule_Flags"):
+        st.info("Rules fired: " + r["Rule_Flags"].replace(";", ", "))
+
+    table, base = explain(row, top_n=8)
+    st.markdown("**Why was this transaction scored this way?**")
+    st.caption(
+        f"Each bar shows how much a feature moved the model's fraud probability, in percentage points "
+        f"(red = towards fraud, blue = towards legitimate). The model starts from an average of {base:.2f}% "
+        f"and ends at {r['Fraud_Probability']:.2f}%. V1-V28 are anonymised features in this dataset."
+    )
+    fig = px.bar(table.sort_values("Contribution"), x="Contribution", y="Feature", orientation="h", color="Direction",
+                 color_discrete_map={"Raises fraud risk": "#d64545", "Lowers fraud risk": "#2f6fdd"})
+    fig.update_layout(margin=dict(t=10, b=10, l=10, r=10), height=320, legend_title_text="", xaxis_title="Contribution (percentage points)")
+    st.plotly_chart(fig, width="stretch")
+    st.dataframe(table.assign(Value=table["Value"].round(4), Contribution=table["Contribution"].round(2)),
+                 hide_index=True, width="stretch")
+
+
 def show_results(results: pd.DataFrame) -> None:
-    s = summarize(results)
+    basis = "ML only"
+    if "Combined_Score" in results:
+        basis = st.radio("Risk basis", ["ML only", "ML + rules"], horizontal=True,
+                         help="ML only is the model's probability. ML + rules also uses the rule-based checks.")
+    score_col, level_col = ("Combined_Score", "Combined_Level") if basis == "ML + rules" else ("Risk_Score", "Risk_Level")
+
+    s = summarize(results, level_col)
     st.subheader("Detection summary")
     metric_cards([("Total transactions", s["total"]), ("Potential fraud", s["fraud"]), ("High risk", s["high_risk"])])
 
@@ -107,21 +149,35 @@ def show_results(results: pd.DataFrame) -> None:
         fig = px.bar(risk, x="Risk level", y="Transactions", color="Risk level", color_discrete_map=RISK_COLORS, text_auto=True)
         fig.update_layout(margin=dict(t=10, b=10, l=10, r=10), height=320, showlegend=False)
         st.plotly_chart(fig, width="stretch")
+    risk_summary_cards(s["risk_counts"], s["total"])
 
     st.subheader("Fraud detection results")
     f1, f2 = st.columns(2)
     levels = f1.multiselect("Risk level", ["High", "Medium", "Low"], default=["High", "Medium", "Low"])
     preds = f2.multiselect("Prediction", ["Fraud", "Legitimate"], default=["Fraud", "Legitimate"])
-    view = results[results["Risk_Level"].isin(levels) & results["Prediction"].isin(preds)]
-    view = view.sort_values("Risk_Score", ascending=False)
+    view = results[results[level_col].isin(levels) & results["Prediction"].isin(preds)]
+    view = view.sort_values(score_col, ascending=False)
     st.caption(f"{len(view):,} transaction(s) match. Showing the {min(len(view), MAX_TABLE_ROWS):,} highest risk.")
-    lead = [c for c in ("Time", "Amount", "Fraud_Probability", "Prediction", "Risk_Score", "Risk_Level") if c in view.columns]
-    rest = [c for c in view.columns if c not in lead]
-    st.dataframe(view[lead + rest].head(MAX_TABLE_ROWS), hide_index=True, width="stretch")
+    shown = view.head(MAX_TABLE_ROWS).rename_axis("Row").reset_index()
+    lead = [c for c in ("Row", "Time", "Amount", "Fraud_Probability", "Prediction", "Risk_Score", "Risk_Level",
+                        "Rule_Flags", "Rule_Score", "Combined_Score", "Combined_Level") if c in shown.columns]
+    rest = [c for c in shown.columns if c not in lead]
+    st.dataframe(shown[lead + rest], hide_index=True, width="stretch")
 
     d1, d2 = st.columns(2)
     d1.download_button("Download all results (CSV)", csv_bytes(results), "fraudguard_results.csv", "text/csv", width="stretch")
     d2.download_button("Download filtered results (CSV)", csv_bytes(view), "fraudguard_filtered.csv", "text/csv", width="stretch")
+
+    st.subheader("Transaction investigation")
+    if view.empty:
+        st.info("No transactions match the current filters.")
+        return
+    candidates = view.head(MAX_TABLE_ROWS)
+    row_id = st.selectbox(
+        "Select a transaction (highest risk first)", candidates.index,
+        format_func=lambda i: f"Row {i} | {candidates.at[i, 'Prediction']} | score {candidates.at[i, score_col]}",
+    )
+    show_transaction(results.loc[[row_id]], score_col, level_col)
 
 
 def page_analysis() -> None:
@@ -131,6 +187,10 @@ def page_analysis() -> None:
     with st.expander("Settings"):
         threshold = st.slider("Fraud decision threshold", 0.05, 0.95, DEFAULT_THRESHOLD, 0.05,
                               help="A transaction is predicted as Fraud when its probability is at least this value.")
+        use_rules = st.checkbox("Also apply rule-based checks (extension)",
+                                help="Adds rule flags and a combined ML + rules score. The ML-only score is always kept.")
+        amount_limit = st.number_input("High amount rule: flag amounts of at least", min_value=0.0, value=2000.0,
+                                       step=100.0, disabled=not use_rules)
 
     upload = st.file_uploader("Choose your transaction CSV file", type=["csv"])
     use_sample = st.button("Or use the sample dataset (10,000 transactions)", disabled=upload is not None or not SAMPLE_CSV.exists())
@@ -159,14 +219,17 @@ def page_analysis() -> None:
     if st.button("Run fraud detection", type="primary", width="stretch"):
         try:
             with st.spinner("Analysing transactions..."):
-                st.session_state["results"] = (source, predict(df, threshold))
+                res = predict(df, threshold)
+                if use_rules:
+                    res = add_rule_layer(res, amount_limit)
+                st.session_state["results"] = (source, res)
         except DataValidationError as exc:
             st.session_state.pop("results", None)
             st.error("The dataset did not pass validation:")
             for msg in exc.errors:
                 st.write(f"- {msg}")
             return
-        except FileNotFoundError as exc:
+        except (FileNotFoundError, RuntimeError) as exc:
             st.error(str(exc))
             return
         st.success("Fraud detection completed successfully.")
@@ -252,6 +315,12 @@ with st.sidebar:
     st.caption("Intelligent fraud monitoring")
     page = st.radio("Main menu", list(PAGES), label_visibility="collapsed")
     st.divider()
+    st.markdown("**Platform status**")
+    try:
+        load_model()
+        st.success("Model loaded: Random Forest")
+    except (FileNotFoundError, RuntimeError) as exc:
+        st.error(str(exc))
     st.caption("Machine learning | Risk assessment")
 
 PAGES[page]()

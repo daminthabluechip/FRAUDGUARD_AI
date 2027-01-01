@@ -106,6 +106,14 @@ def detect_account_takeover(logins: pd.DataFrame) -> pd.DataFrame:
     return apply_rules(logins, fired, ATO_RULES)
 
 
+def detect_transaction_rules(df: pd.DataFrame, amount_threshold: float = 2000.0) -> pd.DataFrame:
+    """Rules that can run next to the ML model on credit card data (columns `Amount`, optionally `user_id` + `timestamp`)."""
+    fired = {"high_amount": high_amount(df, threshold=amount_threshold, amount_col="Amount")}
+    if {"user_id", "timestamp"} <= set(df.columns):
+        fired["rapid_transactions"] = rapid_transactions(df)
+    return apply_rules(df, fired, PAYMENT_RULES)
+
+
 def detect_payment_fraud(payments: pd.DataFrame, amount_threshold=None) -> pd.DataFrame:
     fired = {
         "high_amount": high_amount(payments, threshold=amount_threshold),

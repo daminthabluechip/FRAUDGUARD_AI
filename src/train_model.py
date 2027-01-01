@@ -22,6 +22,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     ConfusionMatrixDisplay,
     PrecisionRecallDisplay,
+    accuracy_score,
     average_precision_score,
     confusion_matrix,
     f1_score,
@@ -52,6 +53,7 @@ def evaluate(name: str, y_true, proba, threshold: float = 0.5) -> dict:
     result = {
         "model": name,
         "threshold": round(float(threshold), 4),
+        "accuracy": round(float(accuracy_score(y_true, pred)), 4),
         "precision": round(float(precision_score(y_true, pred, zero_division=0)), 4),
         "recall": round(float(recall_score(y_true, pred)), 4),
         "f1": round(float(f1_score(y_true, pred)), 4),

@@ -8,6 +8,8 @@ An intelligent multi-type fraud detection and risk monitoring platform. The MVP 
 - Fraud probability and Fraud / Legitimate prediction for each transaction
 - Risk score from 0 to 100: Low (0–39), Medium (40–69), High (70–100)
 - Interactive charts and downloadable results
+- Risk level summary cards and a per-transaction investigation view that explains which features raised or lowered the fraud probability
+- Optional rule-based checks (extension) with a combined ML + rules score
 
 ## Project structure
 
